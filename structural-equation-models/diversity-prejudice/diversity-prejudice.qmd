@@ -1,0 +1,157 @@
+---
+title: "Vollständiges Strukturgleichungsmodell mit lavaan am Beispiel des GMF2-Datensatzes"
+author: "Jannick van Stipriaan"
+format: pdf
+editor: visual
+---
+
+```{r}
+#| label: setup
+#| include: false
+
+library(car)
+library(effectsize)
+library(emmeans)
+library(effsize)
+library(tidyr)
+library(rstatix)
+library(dplyr)
+library(performance)
+library(pROC)
+library(pastecs)
+library(carData)
+library(DAAG)
+library(utils)
+library(lmtest)
+library(lm.beta)
+library(mlmRev)
+library(performance)
+library(misty)
+library(lme4)
+library(lmerTest)
+library(lavaan)
+library(psych)
+library(car)
+library(semPlot)
+library(ggplot2)
+```
+
+::: {.callout-note title="Einleitung und Fragestellung"}
+In dieser Arbeitsprobe untersuche ich Zusammenhänge zwischen Intergruppenkontakt, Diversitätsüberzeugungen und Vorurteilen mithilfe eines vollständigen Strukturgleichungsmodells (SEM) in R (lavaan). Im Gegensatz zu klassischen Regressionen auf Basis aggregierter Skalenwerte kombiniert ein SEM Mess- und Strukturmodell und berücksichtigt Messfehler direkt auf Item-Ebene.
+:::
+
+## Laden des Datensatzes
+
+```{r}
+load("GMF2.RData")
+```
+
+# Datenaufbereitung
+
+## Fehlende Werte prüfen
+
+::: {.callout-note title="Vorgehensweise erklärt"}
+Bevor ich die eigentliche Datenanalyse durchführe, prüfe ich den vorhandenen Datensatz auf Vollständigkeit. Hierfür nutze ich die Befehle `stat.desc()`, `sum(is.na())` und `colSums(is.na())`.
+:::
+
+```{r}
+stat.desc(GMF2)
+sum(is.na(GMF2))
+colSums(is.na(GMF2))
+```
+
+::: {.callout-note title="Ergebnisse erklärt"}
+Der Befehl `stat.desc(GMF2)` gibt uns einen Überblick über die deskriptiven Kennwerte des Datensatzes bzw. der Variablen. Wir können hier bereits in der Zeile *nbr.null* erkennen, dass Werte innerhalb der einzelnen Variablen fehlen. Über den Code `sum(is.na(GMF2))` sehen wir dann, dass insgesamt 2.763 Werte fehlen. Die hohe Zahl fehlender Werte bei den Items entsteht durch ein „Missing per Design“: Nur einer zufälligen Hälfte der Befragten wurden diese Fragen vorgelegt. Über den letzten Befehl `colSums(is.na(GMF2))` können wir uns abschließend noch die Verteilung der fehlenden Werte über die verschiedenen Variablen anzeigen lassen.
+:::
+
+### Schiefe, Kurtosis und Shapiro-Wilk-Test
+
+::: {.callout-note title="Vorgehensweise erklärt"}
+Als letzter Schritt vor der Modellspezifikation und -schätzung lassen wir uns noch einmal über den Befehl `stat.desc(GMF2, norm = TRUE)` die deskriptiven Kennwerte ausgeben. Die Besonderheit an diesem Code ist jedoch das Argument "norm = TRUE". Zusätzlich zu den vorherigen Kennwerten kriegen wir nun noch Informationen über die Schiefe (*skewness*), Kurtosis (*kurtosis*) sowie einen ausgeführten Shapiro-Wilk-Test (*normtest.p*).
+:::
+
+```{r}
+stat.desc(GMF2, norm = TRUE)
+```
+
+::: {.callout-note title="Ergebnisse erklärt"}
+Wie der Output zu erkennen gibt, wird der Shapiro-Wilk-Test bei jeder der aufgeführten Variablen signifikant. Da der Test jedoch sehr konservativ ist, lohnt sich ein Blick auf die Angaben zur Schiefe und Kurtosis. Sowohl die Schiefe- als auch Kurtosis-Werte zeigen, dass alle Variablen unter den üblichen Grenzwerten liegen ($\pm 2$ bei der Schiefe bzw. $\pm 7$ bei der Kurtosis).
+:::
+
+# Modellspezifikation und -schätzung
+
+## Spezifizierung des Modells
+
+::: {.callout-note title="Vorgehensweise erklärt"}
+Bevor das Modell geschätzt wird, müssen wir es erst spezifizieren. Für unsere Analyse nutzen wir zwei latente Faktoren: *diversity* und *Vorurteile*. Den Faktor *Diversity* lassen wir über die zwei Items **divbel2** und **divbel4** messen, während *Vorurteile* mithilfe von **prej1**, **prej2** und **prej3** gemessen wird. Des Weiteren inkludieren wir eine Regression in unsere Modellspezifikation. Und zwar lassen wir *Vorurteile* durch *diversity* und *friends* vorhersagen. *Friends* ist hier wie die fünf Items eine manifeste Variable.
+:::
+
+```{r}
+modell.gmf <- 'diversity =~ divbel2 + divbel4
+                      vorurteile =~ prej1 + prej2 + prej3
+                      vorurteile ~ diversity + friends'
+```
+
+## Schätzung des Modells
+
+::: {.callout-note title="Vorgehensweise erklärt"}
+In diesem Schritt erfolgt nun die eigentliche Schätzung unseres zuvor spezifizierten Modells. Dafür nutzen wir den Befehl `sem(modell.gmf, GMF2)` und speichern das Ergebnis unter **modellFit.gmf**. Um das Ergebnis der Schätzung einzusehen, lassen wir uns das Schätzmodell über den Command `summary(modellFit.gmf, fit.measures = TRUE, standardized = TRUE)` ausgeben.
+:::
+
+```{r}
+modellFit.gmf <- sem(modell.gmf, GMF2)
+summary(modellFit.gmf, fit.measures = TRUE, standardized = TRUE)
+```
+
+::: {.callout-note title="Ergebnisse erklärt"}
+Da der Summary-Output ziemlich umfrangreich ist, konzentrieren wir uns auf die wichtigsten Kennwerte. Zu den folgenden Schwellenwerten sei außerdem gesagt, dass es sich hierbei nicht um universelle Grenzewerte handelt, sondern lediglich als Orientierungshilfe zu verstehen sind.
+
+**Model Test User Model**: 
+In diesem Abschnitt können wir sehen, dass der globale Modelltest signifikant ausfällt und daher gegen eine exakte Passung dieses Modells spricht ($\chi^2(8) = 50.94, p < .001$).
+
+**User Model versus Baseline Model**: 
+Schauen wir uns die CFI- und TLI-Werte an, können wir sehen, dass sie mit $.97$ bzw. $.95$ größer bzw. gleich $.95$ sind. Für eine vollständige Interpretation müssen wir uns jedoch noch die Abschnitte **Root Mean Square Error of Approximation** (RMSEA) sowie **Standardized Root Mean Square Residual** (SRMR) anschauen.
+
+**RMSEA**: 
+Wir sehen, dass unser Modell einen RMSEA-Wert ($.08$, 90%-KI $[.06;.10]$) aufweist und sich damit auf der Schwelle zwischen einem akzeptablen und mäßigen Fit befindet.
+
+**SRMR**:
+Auch der SRMR-Wert ($.075$) liegt knapp unter dem Schwellenwert von $.08$.
+
+**Faktorladungen**:
+Wir können hier sehen, dass die Faktoren insgesamt eine starke Ladung auf die einzelnen Items aufweisen. Die standardisierten Ladungen liegen in einem Bereich von $.65$ bis $.89$.
+
+**Regressionen**:
+Anhand der Regressionstabelle können wir sehen, dass sowohl *diversity* als auch *friends* einen negativen Zusammenhang mit *vorurteile* aufweisen. Steigt *diversity* um eine Standardabweichung, sinkt der vorhergesagte Wert bei *vorurteile* um $.59$ Standardabweichung. Bei der Variable *friends* liegt der negative Zusammenhang bei $.18$ Standardabweichungen.
+
+**(Residual-)Varianzen**:
+Abschließend schauen wir uns die Tabelle *Variances* an. Wir interessieren uns vor allem für die Spalte *Std.all*, da wir hier die standardisierten (Residual-)Varianzen betrachten können. Bei dem latenten Faktor *.vorurteile* sehen wir den Wert $0.623$. Das bedeutet, dass sich ca. 62 % der Varianz des Faktors *vorurteile* nicht durch den anderen latenten Faktor *diversity* und der manifesten Variable *friends* vorhersagen lässt. Andererseits lässt sich sagen, dass die beiden Prädiktoren zusammen etwa 37,7 % der Varianz von vorurteile erklären ($1 − 0,623 = 0,377$).
+
+**Zwischenfazit**:
+Insgesamt lässt sich festhalten, dass unser Modell einen eher mäßigen Fit aufweist, was insbesondere durch die RMSEA- und SRMR-Werte deutlich wird. Um das Modell potenziell zu verbessern, werde ich mir im nächsten Schritt Modifikationsindizes anzeigen lassen.
+:::
+
+# Modifikationsindizes
+```{r}
+gmf.modindices <- modificationindices(modellFit.gmf)
+head(gmf.modindices)
+
+subset(gmf.modindices, mi > 40)
+```
+::: {.callout-note title="Ergebnisse erklärt"}
+Da über den `head`-Output standardmäßig nur zufällige Werte ausgegeben werden, habe ich mir über den `subset`-Befehl alle Modifikationsindizes anzeigen lassen, die einen mi-Wert von über 40 haben. Die Zahl 40 habe ich deshalb gewählt, weil die höchsten mi-Werte bei maximal 41.391 liegen. Im Output ist zu erkennen, dass das größte Potenzial einer Modellverbesserungen darin liegen würde, zusätzliche Regressionspfade zwischen den Variablen zu erlauben (z. B. *diversity* ~ *vorurteile* oder *friends* ~ *diversity*). Da all diese Anpassungen jedoch mit meinem Untersuchungsdesign sowie der Forschungsfrage nicht vereinbar wären, verzichte ich auf eine Freigabe zwischen den genannten Variablen und gehe stattdessen im nächsten Schritt direkt zu den Plot über. 
+:::
+
+
+# Plot
+::: {.callout-note title="Ergebnisse erklärt"}
+Mit dem Code `semPaths(modellFit.gmf, what = "std", whatLabels = "std", layout = "spring")` können wir uns das Modell visuell anzeigen lassen. Die Kreise stellen die latenten Faktoren dar, während es sich bei den Vierecken um die manifesten Variablen handelt. Die Doppelpfeile zeigen uns die (Residual-)Varianzen. Dabei ist zu beachten, dass die Doppelpfeile bei den Variablen „FRN“ und „DVR“ unterschiedliche Bedeutungen haben: Bei FRN handelt es sich um die Varianz der beobachteten Antworten. Bei DVR handelt es sich hingegen um die Varianz des latenten Faktors, da DVR nicht direkt beobachtet wird.
+:::
+```{r}
+semPaths(modellFit.gmf, what = "std", whatLabels = "std", layout = "spring")
+```
+# Fazit
+
+::: {.callout-note title="Zusammenfassung"}
+Ziel dieser statistischen Auswertung war es, Zusammenhänge zwischen Intergruppenkontakt, Diversitätsüberzeugungen und Vorurteilen mithilfe eines vollständigen Strukturgleichungsmodells zu untersuchen. Zu Beginn der Analyse wurde der Datensatz auf fehlende Werte überprüft. Insgesamt fehlten im Daten 2.763 Werte, sodass von den ursprünglich 1.760 nur 868 Beobachtungen in die Auswertung eingeflossen sind. Grund dafür war ein "Missing per Design"-Format. Da es keine Hinweise auf eine Verletzung der Normalverteilung der Variablen gab, wurde im darauffolgenden Schritt das Modell spezifiziert und die Schätzung vorgenommen. Da das Modell nur einen durchschnittlichen bis mäßigen Fit aufwies ($\chi^2(8) = 50.94; p < .001$; CFI = $.97$; TLI = $.95$; RMSEA = $.08$; 90%-KI$[.06; .10]$; SRMR = $.08$), habe ich mir über den Befehl `modificationindices(modellFit.gmf)` Modifikationsindizes anzeigen lassen, die den Fit potenziell verbessern könnten. Jedoch waren die vorgeschlagenen Regressionspfade nicht mit dem Sinn und Zweck der Forschungsfrage vereinbar, weshalb ich mich entschied, das Modell in seiner Ursprungsform zu belassen und stattdessen zum Plot überzugehen.
+:::
