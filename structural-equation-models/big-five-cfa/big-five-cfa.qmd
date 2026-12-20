@@ -1,0 +1,163 @@
+---
+title: "Konfirmatorische Faktorenanalyse der Big Five (bfi-Datensatz)"
+author: "Jannick van Stipriaan"
+format: pdf
+editor: visual
+---
+```{r}
+#| label: setup
+#| include: false
+
+library(car)
+library(effectsize)
+library(emmeans)
+library(effsize)
+library(tidyr)
+library(rstatix)
+library(dplyr)
+library(performance)
+library(pROC)
+library(pastecs)
+library(carData)
+library(DAAG)
+library(utils)
+library(lmtest)
+library(lm.beta)
+library(mlmRev)
+library(performance)
+library(misty)
+library(lme4)
+library(lmerTest)
+library(lavaan)
+library(psych)
+library(car)
+library(semPlot)
+library(ggplot2)
+
+data("bfi")
+```
+
+
+::: {.callout-note title="Einleitung und Fragestellung"}
+In dieser Arbeitsprobe prüfe ich mithilfe einer konfirmatorischen Faktorenanalyse (CFA) in R (lavaan), ob sich die klassische Fünf-Faktoren-Struktur der Big Five im bfi-Datensatz abbilden lässt. Dafür schaue ich mir zuerst die Daten und Verteilungen an, schätze das Messmodell über 25 Items und werte Modell-Fit, Faktorladungen und Zusammenhänge zwischen den Faktoren aus.
+:::
+
+## Laden des Datensatzes
+```{r}
+data("bfi")
+```
+
+
+## Datenaufbereitung und Umpolung
+```{r}
+bfi$A1_r <- car::recode(bfi$A1, "1=6; 2=5; 3=4; 4=3; 5=2; 6=1")
+bfi$C4_r <- car::recode(bfi$C4, "1=6; 2=5; 3=4; 4=3; 5=2; 6=1")
+bfi$C5_r <- car::recode(bfi$C5, "1=6; 2=5; 3=4; 4=3; 5=2; 6=1")
+bfi$E1_r <- car::recode(bfi$E1, "1=6; 2=5; 3=4; 4=3; 5=2; 6=1")
+bfi$E2_r <- car::recode(bfi$E2, "1=6; 2=5; 3=4; 4=3; 5=2; 6=1")
+bfi$O2_r <- car::recode(bfi$O2, "1=6; 2=5; 3=4; 4=3; 5=2; 6=1")
+bfi$O5_r <- car::recode(bfi$O5, "1=6; 2=5; 3=4; 4=3; 5=2; 6=1")
+
+bfi_clean <- subset(bfi, select = -c(A1, C4, C5, E1, E2, O2, O5))
+```
+::: {.callout-note title="Vorgehensweise erklärt"}
+Da es im bfi-Datensatz invertierte Items gibt, müssen diese zuerst umgepolt werden, bevor das Modell spezifiziert wird. Wie im Code zu sehen, handelt es sich hierbei um die Items: $A1$, $C4$, $C5$, $E1$, $E2$, $O2$ und $O5$. Genutzt wurde hierfür der Befehl `recode` aus dem Paket `car`. Des Weiteren wurde ein Teildatensatz erstellt (*bfi_clean*), aus dem die invertierten Items entfernt wurden. In der folgenden Analyse wird *bfi_clean* verwendet und im nächsten Schritt zu Beginn auf fehlende Werte geprüft. 
+:::
+
+## Deskriptive Statistik und Verteilungsprüfung
+```{r}
+stat.desc(bfi_clean)
+colSums(is.na(bfi_clean))
+sum(is.na(bfi_clean))
+
+```
+::: {.callout-note title="Vorgehensweise erklärt"}
+Der Code `colSums(is.na(bfi_clean))` zeigt uns die fehlenden Werte je Variable an, während uns `stat.desc(bfi_clean)` eine ausführlichere Übersicht über weitere Kennwerte jeder Variable gibt (z. B. Mittel- und Medianwerte). Im Output `sum(is.na(bfi_clean))` sehen wir, dass insgesamt 731 der ursprünglichen 2.800 Werte fehlen. Diese fehlenden Werte verteilen sich über alle Variablen, mit Ausnahme der Variablen "O2_r", "gender" und "age". Da wir für die kommende Modellschätzung den Befehl `cfa` verwenden, werden diese fehlenden Werte standardmäßig per "Listwise Deletion" ausgeschlossen.
+:::
+
+
+```{r}
+stat.desc(bfi_clean, norm = T)
+```
+::: {.callout-note title="Vorgehensweise erklärt"}
+Bevor wir zur Modellspezifikation kommen, wird in diesem Schritt noch einmal der Code `stat.desc(bfi_clean, norm = T)` angewandt. Wie man jedoch sieht, wird hinter dem Datensatz das Argument `norm = T` ergänzt. Dieses (optionale) Argument ermöglicht uns, neben den üblichen Kennwerten noch weitere Informationen über u. a. die `skewness` (Schiefe), `kurtosis` (Kurtosis) oder auch den Shapiro-Wilk-Test zu erhalten. Der Shapiro-Wilk-Test wird eingesetzt, um statistisch zu prüfen, ob eine signifikante Verletzung der Normalverteilung vorliegt. Zwar fällt der Test hier aufgrund der großen Stichprobe ($N = 2.800$) bei allen Items signifikant aus ($p < .001$), doch bewegen sich sowohl die Schiefe ($-1.22$ bis $0.83$) als auch die Exzess-Kurtosis ($-1.22$ bis $1.08$) deutlich innerhalb der üblichen Orientierungsbereiche ($\pm 2$ bzw. $\pm 7$). Eine Transformation der Items ist daher nicht erforderlich.
+:::
+
+## Modellspezifikation & Schätzung (fit.bfi)
+```{r}
+modell.bfi <- 'agree =~ A1_r + A2 + A3 + A4 + A5
+               consci =~ C1 + C2 + C3 + C4_r + C5_r
+               extra =~ E1_r + E2_r + E3 + E4 + E5
+               neuro =~ N1 + N2 + N3 + N4 + N5
+               openness =~ O1 + O2_r + O3 + O4 + O5_r'
+
+fit.bfi <- cfa(modell.bfi, bfi_clean)
+summary(fit.bfi, fit.measures = TRUE, standardized = TRUE)
+```
+::: {.callout-note title="Vorgehensweise erklärt"}
+Nachdem die grundlegende Datenbereinigung und Umkodierung stattgefunden hat, wird in diesem Schritt nun das Modell spezifiziert, um mithilfe des R-Befehls `cfa` eine Modellschätzung vorzunehmen. Da der Output ziemlich umfangreich ist, werden wir uns nicht alle Kennwerte im Detail anschauen, sondern uns auf die wichtigsten konzentrieren. Unter Model Test User Model können wir anhand des signifikanten $\chi^2$-Tests ($\chi^2(265) = 4165{,}47$, $p < .001$) erkennen, dass unser Modell die echten Zusammenhänge nicht perfekt widerspiegelt. Aufgrund der Stichprobengröße ($n = 2.436$ von $2.800$) ist dies jedoch kein K.-o.-Kriterium, weshalb wir uns die übrigen Fit-Indizes angucken müssen.   
+
+**Modell-Fit**: Die approximativen Fit-Indizes sprechen insgesamt eher gegen einen zufriedenstellenden Fit. Sowohl CFI ($0{,}782$) als auch TLI ($0{,}754$) liegen deutlich unter üblichen Orientierungswerten ($\ge .95$). Der SRMR ($0{,}075$) und der RMSEA ($0{,}078$, 90 %-KI $[0{,}076; 0{,}080]$, Close-Fit-Test $p < .001$) bewegen sich höchstens im grenzwertigen Bereich.   
+
+**Faktorladungen (Std.all)**: Die standardisierten Ladungen fallen je nach Skala sehr unterschiedlich aus. Während Neurotizismus (u. a. N1 = $.825$, N2 = $.803$) und Extraversion (u. a. E4 = $.703$, E2_r = $.699$) überwiegend solide abgebildet werden, zeigen sich bei Offenheit (O4 = $.233$, O2_r = $.418$) und Verträglichkeit (A1_r = $.344$) deutliche Schwachstellen.
+
+**Faktorzusammenhänge**: Alle Kovarianzen zwischen den latenten Faktoren sind statistisch signifikant ($p < .001$). Auffällig ist vor allem der hohe Zusammenhang zwischen Verträglichkeit und Extraversion ($\text{Std.all} = .683$), während Neurotizismus erwartungsgemäß negativ mit den übrigen Faktoren korreliert (zwischen $-.283$ und $-.112$).
+
+**Zwischenfazit**: Insgesamt stützt das strenge 5-Faktoren-Modell die Daten nur begrenzt. Im nächsten Schritt prüfe ich daher über die Modifikationsindizes, wo die größten Spannungen im Modell liegen – rein als diagnostische Orientierung und nicht als automatische „Kosmetik“. 
+:::
+
+## Modifikationsindizes
+```{r}
+modindices.bfi <- modificationindices(fit.bfi)
+head(modindices.bfi)
+```
+::: {.callout-note title="Vorgehensweise erklärt"}
+Über den Befehl `modificationindices` werden uns nun alle möglichen Modifikationsindizes generiert und mithilfe des `head`-Befehls ausgegeben. Da es sich hierbei um eine große Menge an Indizes handelt, gibt uns der Befehl standardmäßig nur die ersten sechs Zeilen aus. Uns interessieren in diesem Output insbesondere die ersten vier Spalten: $lhs$, $op$, $rhs$ und $mi$. Die ersten drei Spalten ($lhs$, $op$ und $rhs$) beschreiben zusammen, welcher zusätzliche Pfad im Modell testweise ergänzt werden könnte – also z. B. agree =~ C1 (links $lhs$: Faktor, Mitte $op$: Art der Beziehung, rechts $rhs$: Variable/Item; hier würde C1 zusätzlich auf agree laden). In der Spalte $mi$ steht der eigentliche Modifikationsindex: Er schätzt, um wie viel der $\chi^2$-Wert des Modells sinken würde (d. h. wie stark sich der Modell-Fit verbessert), wenn man diesen Pfad freigibt. Da diese Liste, wie gesagt, sehr lang ist, filtern wir im nächsten Schritt gezielt nach den größten Werten ($mi > 150$).
+:::
+
+
+```{r}
+subset(modindices.bfi, mi > 150)
+```
+::: {.callout-note title="Vorgehensweise erklärt"}
+Mit dem Befehl `subset(modindices.bfi, mi > 150)` werden alle Modifikationsindizes ausgegeben, die einen mi-Wert von über 150 aufweisen. Der Wert 150 ist hierbei willkürlich gewählt, um den Output anschaulicher zu machen. Wir sehen hier, dass insbesondere eine Kovarianz zwischen Item N1 sowie N2 den Modell-Fit rein empirisch am stärksten verbessern würde (geschätzte $\chi^2$-Reduktion von rund 419).
+:::
+
+## Modellvergleich (fit.bfi vs. fit2.bfi)
+
+```{r}
+modell2.bfi <- 'agree =~ A1_r + A2 + A3 + A4 + A5
+               consci =~ C1 + C2 + C3 + C4_r + C5_r
+               extra =~ E1_r + E2_r + E3 + E4 + E5
+               neuro =~ N1 + N2 + N3 + N4 + N5
+               openness =~ O1 + O2_r + O3 + O4 + O5_r
+                N1 ~~ N2'
+
+fit2.bfi <- cfa(modell2.bfi, bfi_clean)
+              
+```
+::: {.callout-note title="Vorgehensweise erklärt"}
+Basierend auf der Ausgabe der Modifikationsindizes habe ich mich entschieden, eine Kovarianz zwischen dem Item "N1" und "N2" zuzulassen. Das neue Modell wird unter dem Namen "modell2.bfi" spezifiziert. Da das Modell bereits über den `cfa`-Befehl geschätzt wird, lassen wir uns hier nicht erneut den `summary`-Output ausgeben, sondern gehen im nächsten Schritt direkt zum Modellvergleich zwischen Modell 1 (*fit.bfi*) und Modell 2 (*fit2.bfi*) über.
+:::
+
+
+```{r}
+anova(fit.bfi, fit2.bfi)
+```
+::: {.callout-note title="Vorgehensweise erklärt"}
+Der Vergleich der beiden Modelle wurde mittels ANOVA durchgeführt. Wie der Output zu erkennen gibt, sinkt der $\chi^2$-Wert durch das Erlauben der Kovarianz zwischen N1 und N2 um 351.41 Punkte. Diese Veränderung ist signifikant ($p < .001$).
+:::
+
+
+## Pfaddiagramm
+```{r}
+semPaths(fit2.bfi, residuals = F, what = "std", whatLabels = "std", layout = "spring")
+```
+::: {.callout-note title="Vorgehensweise erklärt"}
+Im oberen Plot sind die genutzten Faktoren sowie deren standardisierte Faktorladungen auf die Items zu sehen. Die Doppelpfeile zwischen den einzelnen latenten Faktoren (und den Items N1 und N2) zeigen die Kovarianzen an. Um den Plot nicht zu überladen, wurde auf das Anzeigen der (Residual-)Varianzen verzichtet.
+:::
+
+
+## Fazit
+
+Insgesamt stützt die Analyse das klassische 5-Faktoren-Modell im bfi-Datensatz nur begrenzt. Die Signifikanzen sind zwar alle vorhanden, aber CFI und TLI fallen deutlich zu niedrig aus, und RMSEA sowie SRMR liegen höchstens im grenzwertigen Bereich. Die zusätzliche Kovarianz zwischen N1 und N2 senkt den Chi-Quadrat-Wert im Vergleich zwar deutlich, ist aber erst mal nur ein rechnerischer Befund. Für eine belastbare Einordnung bräuchte es eine inhaltliche Begründung und genauere Prüfungen der schwächeren Items, vor allem bei Offenheit und Verträglichkeit.
