@@ -1,0 +1,149 @@
+---
+title: "Mediationsanalyse anhand eines fiktiven Datensatzes"
+author: "Jannick van Stipriaan"
+format: pdf
+editor: visual
+---
+
+::: {.callout-note title="Einleitung und Fragestellung"}
+Die folgende Untersuchung dient dem Zweck zu überprüfen, ob wahrgenommener Stress einen Einfluss auf die Konzentration haben kann und ob dieser Zusammenhang über die Schlafqualität mediiert wird. Der Datensatz hierfür wurde **künstlich generiert**, entstammt nicht aus einer empirischen Studie/Untersuchung und dient ledigli
+:::
+
+```{r}
+#| label: setup
+#| include: false
+
+library(car)
+library(effectsize)
+library(emmeans)
+library(effsize)
+library(tidyr)
+library(rstatix)
+library(dplyr)
+library(performance)
+library(pROC)
+library(pastecs)
+library(carData)
+library(DAAG)
+library(utils)
+library(lmtest)
+library(lm.beta)
+library(mlmRev)
+library(performance)
+library(misty)
+library(lme4)
+library(lmerTest)
+library(lavaan)
+library(psych)
+library(car)
+library(semPlot)
+library(ggplot2)
+```
+
+
+## Laden des Datensatzes
+
+```{r}
+all.data <- read.csv("fiktiver_mediationsdatensatz.csv")
+```
+
+# Datenaufbereitung
+
+## Datensatz "all.data" auf fehlende Werte überprüfen
+```{r}
+stat.desc(all.data)
+sum(is.na(all.data))
+colSums(is.na(all.data))
+```
+::: {.callout-note title="Output erklärt"}
+Wie die Outputs `stat.desc(all.data)`, `sum(is.na(all.data))` und `colSums(is.na(all.data))` zu erkennen geben, enthält der Datensatz keine fehlenden Werte. Im nächsten Schritt wird überprüft, ob die einzelnen Werte innerhalb der Variablen von einer Normalverteilung abweichen.
+:::
+
+## Schiefe, Kurtosis und Shapiro-Wilk-Test
+```{r}
+stat.desc(all.data, norm = T)
+```
+::: {.callout-note title="Output erklärt"}
+Über den Befehl `stat.desc(all.data, norm = T)` lassen wir uns erneut die wichtigsten Kennwerte der Variablen ausgegeben. Mithilfe des Arguments `norm = T` werden uns zudem die Schiefe, Kurtosis sowie ein normtest.p (Shapiro-Wilk-Test) für die einzelnen Variablen angezeigt. Zwar wird der Shapiro-Wilk-Test bei jeder Variable signifikant, da jedoch sowohl die Schiefe als auch Kurtosis überall unterhalb der Grenzwerte ($\pm 2$ bzw. $\pm 7$) liegen, können wir von einer Normalverteilung ausgehen und im nächsten Schritt unsere Daten auf multivariate Ausreißer überprüfen.
+:::
+
+## Multivariate Ausreißer überprüfen
+```{r}
+all.data$mahala <- mahalanobis(all.data,
+                                colMeans(all.data, na.rm = T),
+                               cov(all.data, use = "pairwise.complete.obs"))
+hist(all.data$mahala)
+
+qchisq(p = 0.999, df = 9)
+
+all.data[all.data$mahala > 27.87716,]
+```
+::: {.callout-note title="Vorgehensweise erklärt"}
+Bevor wir im nächsten Schritt zur Modellspezifizierung und -schätzung kommen, schauen wir in diesem Schritt noch einmal, ob unser Modell multivariate Ausreißer enthält. Hierfür nutzen wir den Befehl `mahalanobis(all.data, colMeans(all.data, na.rm = T), cov(all.data, use = "pairwise.complete.obs"))` und erstellen gleichzeitig eine neue Spalte *mahala* in unserem Datensatz. Über den Command `hist(all.data$mahala)` können wir uns die Verteilung der *mahala*-Werte in Form eines Histogramms ansehen. Mithilfe des Befehls `qchisq(p = 0.999, df = 9)` lassen wir uns dann den kritischen Mahalanobis-Wert ausgeben (27.87716). Abschließend lassen wir uns alle Werte in unserem Datensatz anzeigen, die diesen Wert überschreiten. Wie im Output zu sehen ist, überschreitet keine Variable diesen Wert (*<0 Zeilen>*), sodass wir im nächsten Schritt das Modell spezifizieren und schätzen können.
+:::
+
+# Modellspezifizierung und -schätzung
+
+## Spezifizierung des Modells
+```{r}
+med.modell1 <- 'stress =~ stress1 + stress2 + stress3
+                schlafprobleme =~ schlaf1 + schlaf2 + schlaf3
+                konzentration =~ konz1 + konz2 + konz3
+                
+                schlafprobleme ~ a*stress
+                konzentration ~ b*schlafprobleme + direkt*stress
+                
+                indirekt := a*b
+                total := indirekt + direkt'
+
+```
+::: {.callout-note title="Vorgehensweise erklärt"}
+In diesem Schritt haben wir die Spezifikation des Modells vorgenommen. In unserem Modell gibt es drei latente Faktoren: *stress*, *schlafprobleme* und *konzentration*. Alle drei Faktoren lassen über je drei Items messen. Des Weiteren überprüfen wir, ob sich *konzentration* über den Pfad a (*stress*) und/oder Pfad b (*schlafprobleme*) vorhersagen lässt und ob ein solcher Zusammenhäng primär dem direkten Weg über *stress* oder indirekten Weg über *schlafprobleme* als Mediator zuzuschreiben ist.
+:::
+
+## Schätzung des Modells
+```{r}
+modell1.fit <- sem(med.modell1, all.data)
+
+summary(modell1.fit, fit.measures = T, standardized = T)
+```
+::: {.callout-note title="Output erklärt"}
+Nachdem wir das Modell mit dem Command `modell1.fit <- sem(med.modell1, all.data)` geschätzt haben, zeigt uns der Befehl `summary(modell1.fit, fit.measures = T, standardized = T)` nun das Ergebnis dieser Schätzung an. Da nicht alle Kennwerte in diesem Output für uns relevant sind, konzentrieren wir uns auf die wichtigsten:
+
+
+**Model Test User Model**:
+Der Chi-Quadrat-Test des Gesamtmodells fällt nicht signifikant aus ($\chi^(2) = 25,66; p = 0,371$). Somit kann die Nullhypothese nicht verworfen werden. Es liegt kein statistisch signifikanter Hinweis auf eine Abweichung zwischen der modellimplizierten und der beobachteten Kovarianzmatrix vor. Jedoch benötigen wir für eine umfangreichere Interpretation des Modell-Fits die Abschnitte **CFI, TLI, RMSEA und SRMR**.
+\vspace{0.5cm}
+
+**CFI und TLI**:
+Für die CFI- und TLI-Werte wird unser spezifiziertes Modell mit einem "Nullmodell" verglichen. Laut dem Nullmodell herrschen keine Zusammenhänge zwischen den Daten. Wir sehen, dass unser Modell sowohl einen CFI- als auch TLI-Wert von $.999$ aufweist. eide Werte liegen damit sehr nahe am theoretischen Maximum von 1 und sprechen für eine äußerst gute Modellpassung im Vergleich zum Nullmodell.
+\vspace{0.5cm}
+
+**RMSEA und SRMR**:
+Wie auch der Chi-Quadrat-Test interessieren sich auch RMSEA und SRMR für die Abweichungen zwischen unserem Modell und den echten Daten. Der RMSEA-Wert ($.01$; 90%-KI[.00;.04]) liegt deutlich unter dem Grenzwert von $.08$. Des Weiteren zeigt uns der Close-Fit-Test einen p-Wert von $.995$, was bedeutet, dass wir in diesem Fall von einem Close-Fit sprechen können. Der SRMR-Wert ($.02$) liegt ebenfalls weit unter $.08$, sodass wir auch hier erkennen können, dass die mittleren absoluten standardisierten Abweichungen zwischen unserem Modell und den echten Daten minimal sind.
+\vspace{0.5cm}
+
+**Latent Variables**:
+Im Abschnitt *Latent Variables* können wir sehen, wie stark die einzelnen Faktoren auf ihre Items laden. Über die Tabelle hinweg können wir erkennen, dass die Faktorladung hoch ausfällt, zwischen $.727$ und $.814$. 
+\vspace{0.5cm}
+
+**Regression**:
+In der Tabelle *Regressions* lassen sich dann die Zusammenhänge zwischen den einzelnen latenten Faktoren nachvollziehen. Wir erkennen über alle Pfade (a, b und direkt) einen positiven Zusammenhang. **Beispiel Pfad a**: Steigt *stress* um eine Standardabweichung, steigt auch auch die *schlafprobleme* um $.449$ Standardabweichungen. 
+\vspace{0.5cm}
+
+**Variances**:
+In der *Variances*-Tabelle können noch die (Residual-)Varianzen eingesehen werden. Auffällig ist hier vor allem die standardisierte Residualvarianz von *schlafprobleme*. Wir sehen, dass sich rund 79,8 % der Varianz innerhalb von *schlafprobleme* nicht durch den Faktor *stress* erklären lässt. 
+
+\vspace{0.5cm}
+**Defined Parameters und Fazit**:
+Der letzte Abschnitt des Outputs *Defined Parameters* zeigt uns den geschätzten indirekten und totalen Effekt unserer Mediationsanalyse an. Da uns vor allem interessiert, ob wir eine vollständige, partielle oder gar keine Mediation haben, müssen wir neben dem *indirekt*-Wert auch den *drkt*-Wert in der Regressionstabelle betrachten. Wir sehen, dass sowohl der indirekte als auch direkte Pfad signifikant sind ($p < .001$). Des Weiteren könnten wir in der *Std.all*-Spalte beider Tabellen sehen, wie stark der standardisierte Zusammenhang jeweils ist (*indirekt* = $.231$; *drkt* = $.344$). Da sowohl der indirekte als auch der direkte Effekt signifikant sind, liegt eine partielle Mediation vor. Dabei fällt der direkte Effekt ($.344$) etwas stärker aus als der indirekte Effekt ($.231$).
+:::
+
+
+# Plot zur Veranschaulichung
+```{r}
+semPaths(modell1.fit, what = "std", whatLabels = "std", layout = "spring")
+```
+::: {.callout-note title="Plot erklärt"}
+Um die Mediationsanalyse grafisch abzuschließen, lassen wir mithilfe des Befehls `semPaths(modell1.fit, what = "std", whatLabels = "std", layout = "spring")` die Faktorladungen, Regressionspfade sowie die (Residual-)Varianzen anzeigen. Zu beachten ist hier, dass es sich bei dem Doppelpfeil auf den latenten Faktor *stress* ($1.00$) nicht um die Residualvarianz, sondern um die Gesamtvarianz handelt, da *stress* in unserem Modell als exogener Faktor agiert. 
+:::
